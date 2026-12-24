@@ -83,7 +83,7 @@ function toast(message) {
   timer = setTimeout(() => ($("#toast").textContent = ""), 4200);
 }
 async function rpc(action = "state", data = {}) {
-  if (cfg.demo) state = demo(action, data);
+  if (cfg.demo) state = await demo(action, data);
   else {
     const res = await fetch(cfg.api, {
       method: "POST",
@@ -233,7 +233,10 @@ function schedule() {
    return btn(
      days[weekday(d)] +
        "<b>" +
-       new Date(d).toLocaleDateString("fa-IR", { day: "numeric" }) +
+       new Date(d).toLocaleDateString("fa-IR", {
+         day: "numeric",
+         timeZone: "Asia/Tehran",
+       }) +
        "</b>",
      "day",
      i,
@@ -247,7 +250,7 @@ function schedule() {
         );
         const free = c.cap - booked.length;
         return box(
-          `<div class="row"><strong>${esc(c.name)} · <bdi>${c.time}</bdi></strong><span>${nameOf(c.coach)} · ${c.private ? "خصوصی" : "گروهی"}</span><small>${num(free)} از ${num(c.cap)} جای خالی</small>${!future(c, date) ? "پایان رزرو" : booked.some((b) => b.user === me?.id) ? link("رزرو شده", "panel", "more") : free > 0 ? btn("رزرو جلسه", "book", c.id) : "تکمیل ظرفیت"}</div>`,
+          `<div class="row"><strong>${esc(c.name)} · <bdi>${c.time}</bdi></strong><span>${nameOf(c.coach)} · ${c.private ? "خصوصی" : "گروهی"}</span><small>${num(free)} از ${num(c.cap)} جای خالی</small>${!future(c, date) ? "پایان رزرو" : me && booked.some((b) => b.user === me?.id) ? link("رزرو شده", "panel", "more") : free > 0 ? btn("رزرو جلسه", "book", c.id) : "تکمیل ظرفیت"}</div>`,
         );
       }),
       "برای این روز جلسه‌ای وجود ندارد.",
@@ -341,7 +344,7 @@ function chart(rows, key, label) {
       empty(
         rows.map(
           (x) =>
-            `<div><small>${num(x[key])}</small><i style="height:${Math.max(1, (100 * x[key]) / max)}px"></i><small>${new Date(x.date).toLocaleDateString("fa-IR", { month: "numeric", day: "numeric" })}</small></div>`,
+            `<div><small>${num(x[key])}</small><i style="height:${Math.max(1, (100 * x[key]) / max)}px"></i><small>${new Date(x.date).toLocaleDateString("fa-IR", { month: "numeric", day: "numeric", timeZone: "Asia/Tehran" })}</small></div>`,
         ),
       ) +
       "</div>",
@@ -683,7 +686,8 @@ async function act(a, key) {
     case "otp": {
       const phone = digits(modal.querySelector("[name=phone]").value);
       checkPhone(phone);
-      const hint = await rpc(a, { phone, provider: cfg.sms });
+      const hint = await rpc(a, { phone });
+      modal.querySelector(".error").textContent = "";
       $("#hint").textContent = cfg.demo
         ? "کد آزمایشی: " + hint
         : "کد تأیید ارسال شد";
@@ -711,7 +715,18 @@ async function act(a, key) {
     }
     case "personal":
       coach = id;
-      offset = day = 0;
+      offset = 0;
+      day = coach
+        ? (Array.from({ length: 7 }, (_, i) => i).find((i) =>
+            state.classes.some(
+              (c) =>
+                c.private &&
+                c.coach === coach &&
+                c.day === weekday(dateAt(i)) &&
+                future(c, dateAt(i)),
+            ),
+          ) ?? 0)
+        : 0;
       go("classes");
       return;
     case "day":
@@ -731,6 +746,8 @@ async function act(a, key) {
       render();
       return;
     case "edit":
+      if (tab === "classes" && !coaches().length)
+        throw Error("ابتدا یک مربی اضافه کنید");
       edit(id);
       return;
     case "program": {
@@ -872,7 +889,11 @@ run(async () => {
   render();
   const result = new URLSearchParams(location.search).get("result");
   if (result) {
-    toast(result === "paid" ? "پرداخت موفق بود" : "پرداخت تأیید نشد");
+    toast(
+      result === "paid" && state.payments.some((x) => x.status === "paid")
+        ? "پرداخت موفق بود"
+        : "وضعیت پرداخت را در پنل بررسی کنید",
+    );
     history.replaceState(null, "", location.pathname + location.hash);
   }
 });

@@ -1,6 +1,6 @@
 const config = {
   demo: true,
-  api: "../api.php",
+  api: "api.php",
   sms: "kavenegar", // melipayamak
   name: "باشگاه آهن",
   logo: "assets/logo.svg",

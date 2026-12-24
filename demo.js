@@ -62,7 +62,7 @@ function seed() {
           coach: [5, 4, 2, [2, 4, 5][day % 3]][i],
           time: ["09:00", "11:30", "18:00", "15:00"][i],
           cap: [10, 12, 16, 1][i],
-          image: ["cross", "yoga", "hero", "bar"][i],
+          image: ["cross", "yoga", "power", "bar"][i],
           private: i === 3,
         })),
     ),
@@ -74,7 +74,7 @@ function seed() {
         user: 1,
         name: "ماهانه",
         amount: 1500000,
-        date: dateAt(-9),
+        date: dateAt(-4),
         status: "paid",
       },
     ],
@@ -88,7 +88,28 @@ function seed() {
   };
 }
 const storageKey = "ahan-v1";
-function demo(action, p) {
+async function demoPassword(password, salt) {
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    bytes.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: bytes.encode(salt),
+      iterations: 210000,
+      hash: "SHA-256",
+    },
+    key,
+    256,
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+async function demo(action, p) {
   const s = JSON.parse(localStorage.getItem(storageKey) || "null") || seed();
   const u = s.users.find((x) => x.id === s.me);
   const account = s.users.find((x) => x.phone === p.phone);
@@ -106,6 +127,8 @@ function demo(action, p) {
   }
   switch (action) {
     case "demo":
+      if (!s.users.some((x) => x.role === p.role))
+        throw Error("ابتدا یک حساب از این نوع اضافه کنید");
       s.me = s.users.find((x) => x.role === p.role).id;
       break;
     case "logout":
@@ -119,7 +142,13 @@ function demo(action, p) {
       verify();
       if (account || s.users.some((x) => x.national === p.national))
         throw Error("این شماره یا کد ملی قبلاً ثبت شده است");
-      s.users.push({ ...p, id, role: "member", code: undefined });
+      s.users.push({
+        ...p,
+        password: await demoPassword(p.password, String(id)),
+        id,
+        role: "member",
+        code: undefined,
+      });
       s.me = id;
       break;
     case "login":
@@ -127,10 +156,14 @@ function demo(action, p) {
       if (p.code) verify();
       if (
         !account ||
-        (!p.code && (!account.password || p.password !== account.password))
+        (!p.code &&
+          (!account.password ||
+            (await demoPassword(p.password, String(account.id))) !==
+              account.password))
       )
         throw Error("اطلاعات ورود درست نیست");
-      if (action === "reset") account.password = p.password;
+      if (action === "reset")
+        account.password = await demoPassword(p.password, String(account.id));
       s.me = account.id;
       break;
     case "quote":
@@ -162,6 +195,7 @@ function demo(action, p) {
       const list = s.bookings.filter((x) => x.date === p.date);
       if (
         !c ||
+        c.day !== weekday(p.date) ||
         !(u.until > p.date) ||
         !future(c, p.date) ||
         list.filter((x) => x.slot === c.id).length >= c.cap ||
@@ -195,6 +229,24 @@ function demo(action, p) {
     case "remove": {
       const { table, ...row } = p;
       const current = s[table].find((x) => x.id === row.id);
+      if (
+        action === "save" &&
+        table === "codes" &&
+        s.codes.some((x) => x !== current && x.name === row.name)
+      )
+        throw Error("این کد قبلاً ثبت شده است");
+      if (
+        action === "save" &&
+        table === "classes" &&
+        s.classes.some(
+          (x) =>
+            x !== current &&
+            x.time === row.time &&
+            x.coach === row.coach &&
+            x.day === row.day,
+        )
+      )
+        throw Error("مربی در این ساعت جلسه دارد");
       if (table === "users" && account && account !== current)
         throw Error("شماره تکراری است");
       if (
@@ -213,8 +265,11 @@ function demo(action, p) {
         )
           throw Error("این حساب در حال استفاده است");
         s[table] = s[table].filter((x) => x !== current);
-      } else if (current) Object.assign(current, row);
-      else s[table].push({ ...row, id });
+      } else if (current) {
+        if (table === "users" && current.phone !== row.phone)
+          delete current.password;
+        Object.assign(current, row);
+      } else s[table].push({ ...row, id });
       break;
     }
   }
